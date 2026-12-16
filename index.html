@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DICOM CT Viewer</title>
+<style>
+:root{color-scheme:dark;--bg:#100d18;--panel:#1b1528;--panel2:#241b35;--line:#3a2b52;--ink:#f3eefb;--muted:#b6a9ca;--accent:#a879e8;--accent2:#7547b8;--viewer:#08070d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",Arial,sans-serif}
+header{background:#211632;border-bottom:1px solid var(--line);padding:14px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:19px;font-weight:650}header span{color:var(--muted)}
+main{max-width:1700px;margin:auto;padding:15px}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+button,.filebtn,select,input{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+button,.filebtn{cursor:pointer}button:hover,.filebtn:hover{border-color:var(--accent);background:#302145}.primary{background:var(--accent2);border-color:var(--accent2);font-weight:600}.primary:hover{background:#895acb}.filebtn input{display:none}
+.status{color:var(--muted);font-size:12px;margin-left:auto}.layout{display:grid;grid-template-columns:minmax(400px,1.15fr) minmax(390px,1fr);gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden;min-width:0}.panel h2{font-size:14px;font-weight:650;margin:0;padding:10px 13px;border-bottom:1px solid var(--line);background:#211831}
+.viewer{background:var(--viewer);min-height:480px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+canvas{max-width:100%;max-height:68vh;object-fit:contain;image-rendering:auto}
+#placeholder{color:#a99bbd;text-align:center;padding:35px;max-width:430px}
+.controls{padding:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line)}
+.controls label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}.controls input[type=range]{width:120px;padding:0;accent-color:var(--accent)}
+.slice-controls{display:grid;grid-template-columns:auto 1fr auto auto;gap:9px;align-items:center;padding:10px;border-top:1px solid var(--line)}
+.slice-controls input{width:100%;padding:0;accent-color:var(--accent)}.slice-label{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.seriesbar{padding:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}.seriesbar select{min-width:180px;flex:1}
+.meta{padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.meta div{background:#241c32;padding:7px 9px;border-radius:6px;min-width:0}.meta small{display:block;color:var(--muted);font-size:10px}.meta strong{display:block;overflow-wrap:anywhere;font-weight:500;font-size:12px}
+.tags-head{display:flex;gap:7px;padding:9px;border-bottom:1px solid var(--line);flex-wrap:wrap}.tags-head input{flex:1;min-width:170px}.tablewrap{max-height:75vh;overflow:auto}table{border-collapse:collapse;width:100%;font-size:11px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #332744;vertical-align:top;overflow-wrap:anywhere}th{position:sticky;top:0;background:#2b203d;z-index:1;color:#e5d8f6}td:first-child{white-space:nowrap;font-family:Consolas,monospace;color:#d4b8ff}td:nth-child(2){white-space:nowrap;color:#c5b5dc}
+.note{font-size:11px;color:var(--muted);padding:9px 12px;border-top:1px solid var(--line)}.drop{outline:3px dashed var(--accent);outline-offset:-8px}
+.pill{border:1px solid var(--line);border-radius:99px;padding:3px 8px;color:#d8c8ed;font-size:11px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.viewer{min-height:350px}.status{margin-left:0;width:100%}}
+</style></head>
+<body>
+<header><h1>✦ DICOM CT Viewer</h1><span>CT-serier · bildbläddring · DICOM-taggar</span><span class="pill">Windows 11 / webbläsare</span></header>
+<main>
+<div class="toolbar">
+<label class="filebtn primary">＋ Lägg till DICOM-filer<input id="files" type="file" multiple></label>
+<button id="clear">Rensa studie</button><button id="json">Exportera taggar JSON</button><button id="csv">Exportera taggar CSV</button>
+<span id="status" class="status">Välj alla filer i en CT-serie, eller dra dem till bildytan.</span>
+</div>
+<div class="layout">
+<section class="panel">
+<h2>Bildvisning</h2>
+<div class="seriesbar"><label for="series">Serie</label><select id="series" disabled><option>Ingen serie inläst</option></select><span id="seriesinfo" class="pill">0 serier</span></div>
+<div id="dropzone" class="viewer"><div id="placeholder">Lägg till DICOM-filer för att bygga en bildserie. Filer grupperas automatiskt med Series Instance UID.</div><canvas id="canvas" hidden></canvas></div>
+<div class="slice-controls"><button id="prev" title="Föregående bild">◀</button><input id="slice" type="range" min="1" max="1" value="1" disabled><button id="next" title="Nästa bild">▶</button><span id="slicelabel" class="slice-label">0 / 0</span></div>
+<div class="controls">
+<label>Fönster <select id="preset"><option value="soft">Mjukdel (400/40)</option><option value="lung">Lunga (1500/-600)</option><option value="bone">Skelett (2000/300)</option><option value="brain">Hjärna (80/40)</option><option value="custom">Anpassat</option></select></label>
+<label>WW <input id="ww" type="range" min="1" max="4000" value="400"><output id="wwv">400</output></label>
+<label>WL <input id="wl" type="range" min="-1000" max="1500" value="40"><output id="wlv">40</output></label>
+<button id="invert">Invertera</button>
+</div>
+<div class="meta" id="summary">
+<div><small>Patient</small><strong>–</strong></div><div><small>Modalitet</small><strong>–</strong></div><div><small>Studie</small><strong>–</strong></div><div><small>Seriebeskrivning</small><strong>–</strong></div><div><small>Bilddimension</small><strong>–</strong></div><div><small>Snittposition</small><strong>–</strong></div>
+</div>
+<div class="note">CT-fönster: mjukdel, lunga, skelett och hjärna. Bildstack sorteras efter Image Position Patient längs snittnormalen, annars Instance Number.</div>
+</section>
+<section class="panel">
+<h2>DICOM-attribut</h2>
+<div class="tags-head"><input id="search" placeholder="Sök tagg, namn, VR eller värde…"><button id="clearsearch">Rensa</button><span id="tagcount" class="status">0 taggar</span></div>
+<div class="tablewrap"><table><thead><tr><th>Tagg</th><th>VR</th><th>Namn</th><th>Värde</th></tr></thead><tbody id="tags"><tr><td colspan="4">Inga taggar ännu.</td></tr></tbody></table></div>
+<div class="note">Taggarna i den valda bildfilen visas, inklusive privata taggar. Sekvenser visas rekursivt. Binära värden och pixeldata visas som sammanfattningar.</div>
+</section></div>
+</main>
+<script src="https://unpkg.com/dicom-parser@1.8.21/dist/dicomParser.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let seriesList=[],currentSeries=null,currentIndex=0,allTagRows=[],invert=false;
+const names={'00080005':'Specific Character Set','00080008':'Image Type','00080016':'SOP Class UID','00080018':'SOP Instance UID','00080020':'Study Date','00080030':'Study Time','00080050':'Accession Number','00080060':'Modality','00080070':'Manufacturer','00080080':'Institution Name','00081030':'Study Description','0008103E':'Series Description','00081111':'Referenced Performed Procedure Step Sequence','00100010':'Patient Name','00100020':'Patient ID','00100030':'Patient Birth Date','00100040':'Patient Sex','00180050':'Slice Thickness','00180088':'Spacing Between Slices','00181020':'Software Versions','00181030':'Protocol Name','0020000D':'Study Instance UID','0020000E':'Series Instance UID','00200011':'Series Number','00200013':'Instance Number','00200032':'Image Position Patient','00200037':'Image Orientation Patient','00200052':'Frame of Reference UID','00201041':'Slice Location','00280002':'Samples per Pixel','00280004':'Photometric Interpretation','00280008':'Number of Frames','00280010':'Rows','00280011':'Columns','00280030':'Pixel Spacing','00280100':'Bits Allocated','00280101':'Bits Stored','00280102':'High Bit','00280103':'Pixel Representation','00281050':'Window Center','00281051':'Window Width','00281052':'Rescale Intercept','00281053':'Rescale Slope','7FE00010':'Pixel Data'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function str(ds,t,d=''){try{return ds.string(t)?.trim()||d}catch(e){return d}}
+function nval(ds,t,d=0){const v=parseFloat(str(ds,t));return Number.isFinite(v)?v:d}
+function arr(ds,t){return str(ds,t).split('\\').map(Number)}
+function tagName(t){return names[t]||''}
+function valueOf(el,ds){try{if(el.items)return `[Sekvens: ${el.items.length} objekt]`;if(!el.length)return '(tomt)';if(el.tag==='x7fe00010')return `[Pixeldata: ${el.length} byte]`;if(['OB','OW','OF','OD','UN','OL','OV'].includes(el.vr))return `[Binärt värde: ${el.length} byte]`;return (ds.string(el.tag)||'').trim()||`[${el.length} byte]`}catch(e){return '[oläsbart värde]'}}
+function walk(ds,rows,depth=0){for(const t of Object.keys(ds.elements)){const el=ds.elements[t],hex=t.replace(/^x/,'').toUpperCase();rows.push({tag:hex,vr:el.vr||'',name:tagName(hex),value:valueOf(el,ds),depth});if(el.items)el.items.forEach((it,i)=>{rows.push({tag:'',vr:'',name:`Sekvensobjekt ${i+1}`,value:'',depth:depth+1});walk(it.dataSet,rows,depth+1)})}}
+function getNormal(ds){const o=arr(ds,'x00200037');if(o.length<6||o.some(v=>!Number.isFinite(v)))return null;const a=o.slice(0,3),b=o.slice(3,6);return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+function position(ds,normal){const p=arr(ds,'x00200032');if(p.length>=3&&p.every(Number.isFinite)&&normal)return p[0]*normal[0]+p[1]*normal[1]+p[2]*normal[2];const z=nval(ds,'x00201041',NaN);return Number.isFinite(z)?z:null}
+function parseFile(file,bytes){
+ const ds=dicomParser.parseDicom(bytes),ts=ds.transferSyntax||'';
+ if(ts==='1.2.840.10008.1.2.2')throw Error('Big Endian-transfer syntax stöds inte.');
+ const modality=str(ds,'x00080060','OT'),uid=str(ds,'x0020000e')||str(ds,'x0020000d')||'okänd-serie';
+ const rows=ds.uint16('x00280010'),cols=ds.uint16('x00280011'),bits=ds.uint16('x00280100'),stored=ds.uint16('x00280101')||bits;
+ const samples=ds.uint16('x00280002')||1,repr=ds.uint16('x00280103')||0,photo=str(ds,'x00280004','MONOCHROME2'),frames=parseInt(str(ds,'x00280008','1'))||1;
+ const el=ds.elements.x7fe00010;let pixel=null,error='';
+ if(el&&rows&&cols){if(samples!==1)error='Färg-/multisamplebilder stöds inte';else if(bits!==8&&bits!==16)error=`${bits}-bitars pixeldata stöds inte`;else if(!['MONOCHROME1','MONOCHROME2'].includes(photo))error=`Photometric Interpretation ${photo} stöds inte`;else if(ts==='1.2.840.10008.1.2.4.50'||ts.startsWith('1.2.840.10008.1.2.4.')||ts==='1.2.840.10008.1.2.5')error='Komprimerad pixeldata: avkodare saknas';else{const bpf=rows*cols*(bits/8),start=el.dataOffset;if(start+bpf*frames>bytes.length)error='Pixeldata ofullständig';else pixel={rows,cols,bits,stored,repr,photo,frames,bytes,offset:start,frameBytes:bpf,slope:nval(ds,'x00281053',1),intercept:nval(ds,'x00281052',0),wc:nval(ds,'x00281050',NaN),ww:nval(ds,'x00281051',NaN)}}}else error='Pixel Data saknas';
+ return {file,ds,bytes,uid,modality,pixel,error,instance:nval(ds,'x00200013',0),normal:getNormal(ds),pos:null};
+}
+function buildSeries(files){const groups=new Map();files.forEach(item=>{if(!groups.has(item.uid))groups.set(item.uid,[]);groups.get(item.uid).push(item)});seriesList=[...groups.entries()].map(([uid,items])=>{const normal=items.find(x=>x.normal)?.normal||null;items.forEach(x=>x.pos=position(x.ds,normal));items.sort((a,b)=>a.pos!=null&&b.pos!=null?a.pos-b.pos:a.instance-b.instance);return{uid,items,modality:items[0].modality,desc:str(items[0].ds,'x0008103e','Serie utan beskrivning'),number:str(items[0].ds,'x00200011',''),patient:str(items[0].ds,'x00100010','')}});$('series').innerHTML=seriesList.map((s,i)=>`<option value="${i}">${esc(s.number?`Serie ${s.number} · `: '')}${esc(s.desc)} (${s.items.length} bilder)</option>`).join('');$('series').disabled=!seriesList.length;$('seriesinfo').textContent=`${seriesList.length} serier`;if(seriesList.length){$('series').value='0';selectSeries(0)}}
+function selectSeries(i){currentSeries=seriesList[i];currentIndex=0;$('slice').max=currentSeries.items.length;$('slice').value=1;$('slice').disabled=currentSeries.items.length<2;showSlice()}
+function renderTags(){const q=$('search').value.toLowerCase(),rows=allTagRows.filter(t=>(t.tag+' '+t.vr+' '+t.name+' '+t.value).toLowerCase().includes(q));$('tagcount').textContent=`${rows.length} / ${allTagRows.length}`;$('tags').innerHTML=rows.map(t=>`<tr><td>${t.tag?`(${t.tag.slice(0,4)},${t.tag.slice(4)})`:''}</td><td>${esc(t.vr)}</td><td>${'　'.repeat(t.depth)}${esc(t.name)}</td><td>${esc(t.value)}</td></tr>`).join('')||'<tr><td colspan="4">Inga träffar.</td></tr>'}
+function setMeta(item){const ds=item.ds,p=item.pixel,fmt=v=>Number.isFinite(v)?v.toFixed(2):'–';const pairs=[['Patient',str(ds,'x00100010','–')],['Modalitet',item.modality],['Studie',str(ds,'x00081030','–')],['Seriebeskrivning',str(ds,'x0008103e','–')],['Bilddimension',p?`${p.cols} × ${p.rows}`:'–'],['Snittposition',item.pos!=null?fmt(item.pos):str(ds,'x00201041','–')]];$('summary').innerHTML=pairs.map(([a,b])=>`<div><small>${a}</small><strong>${esc(b)}</strong></div>`).join('')}
+function draw(){const item=currentSeries?.items[currentIndex],p=item?.pixel;if(!p)return;const ctx=$('canvas').getContext('2d',{willReadFrequently:true}),img=ctx.createImageData(p.cols,p.rows),dv=new DataView(item.bytes.buffer,item.bytes.byteOffset,item.bytes.byteLength),start=p.offset,ww=Math.max(1,+$('ww').value),wl=+$('wl').value,lo=wl-ww/2,hi=wl+ww/2,max=(1<<p.stored)-1,shift=p.bits-p.stored;for(let i=0;i<p.rows*p.cols;i++){let raw=p.bits===8?item.bytes[start+i]:dv.getUint16(start+i*2,true);raw=(raw>>shift)&max;if(p.repr&&raw&(1<<(p.stored-1)))raw-=1<<p.stored;const hu=raw*p.slope+p.intercept;let g=Math.max(0,Math.min(255,Math.round((hu-lo)/(hi-lo)*255)));if((p.photo==='MONOCHROME1')!==invert)g=255-g;const k=i*4;img.data[k]=img.data[k+1]=img.data[k+2]=g;img.data[k+3]=255}$('canvas').width=p.cols;$('canvas').height=p.rows;$('canvas').getContext('2d').putImageData(img,0,0);$('canvas').hidden=false;$('placeholder').hidden=true}
+function showSlice(){if(!currentSeries)return;const item=currentSeries.items[currentIndex];allTagRows=[];walk(item.ds,allTagRows);renderTags();setMeta(item);$('slice').value=currentIndex+1;$('slicelabel').textContent=`${currentIndex+1} / ${currentSeries.items.length}`;$('prev').disabled=currentIndex===0;$('next').disabled=currentIndex===currentSeries.items.length-1;if(item.pixel){$('placeholder').hidden=true;draw()}else{$('canvas').hidden=true;$('placeholder').hidden=false;$('placeholder').textContent=item.error||'Bilden kan inte visas.'}$('status').textContent=`${item.file.name} · ${item.modality} · ${currentSeries.items.length} bilder i serien`}
+function setPreset(key){const presets={soft:[400,40],lung:[1500,-600],bone:[2000,300],brain:[80,40]};if(!presets[key])return;const[w,l]=presets[key];$('ww').value=w;$('wl').value=l;$('wwv').textContent=w;$('wlv').textContent=l;draw()}
+async function loadFiles(fileList){const files=[...fileList];if(!files.length)return;$('status').textContent=`Läser ${files.length} filer…`;const parsed=[],errors=[];for(const file of files){try{if(!window.dicomParser)throw Error('DICOM-biblioteket kunde inte laddas (internet krävs första gången).');parsed.push(parseFile(file,new Uint8Array(await file.arrayBuffer())))}catch(e){errors.push(`${file.name}: ${e.message}`)}}if(!parsed.length){$('status').textContent='Inga giltiga DICOM-filer kunde läsas. '+errors.join(' | ');return}buildSeries(parsed);$('status').textContent=`Inläst ${parsed.length} filer i ${seriesList.length} serier.${errors.length?' '+errors.length+' filer kunde inte läsas.':''}`}
+$('files').addEventListener('change',e=>loadFiles(e.target.files));$('series').onchange=()=>selectSeries(+$('series').value);$('slice').oninput=()=>{currentIndex=+$('slice').value-1;showSlice()};$('prev').onclick=()=>{if(currentIndex>0){currentIndex--;showSlice()}};$('next').onclick=()=>{if(currentSeries&&currentIndex<currentSeries.items.length-1){currentIndex++;showSlice()}};$('preset').onchange=()=>{if($('preset').value!=='custom')setPreset($('preset').value)};$('ww').oninput=()=>{$('preset').value='custom';$('wwv').textContent=$('ww').value;draw()};$('wl').oninput=()=>{$('preset').value='custom';$('wlv').textContent=$('wl').value;draw()};$('invert').onclick=()=>{invert=!invert;draw()};$('search').oninput=renderTags;$('clearsearch').onclick=()=>{$('search').value='';renderTags()};
+function download(name,data,type){const u=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+$('json').onclick=()=>{if(currentSeries)download('dicom-taggar.json',JSON.stringify(allTagRows,null,2),'application/json')};$('csv').onclick=()=>{if(currentSeries){const rows=[['Tagg','VR','Namn','Värde'],...allTagRows.map(t=>[t.tag,t.vr,t.name,t.value])];download('dicom-taggar.csv','\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n'),'text/csv;charset=utf-8')}};
+$('clear').onclick=()=>{seriesList=[];currentSeries=null;allTagRows=[];$('series').innerHTML='<option>Ingen serie inläst</option>';$('series').disabled=true;$('seriesinfo').textContent='0 serier';$('tags').innerHTML='<tr><td colspan="4">Inga taggar ännu.</td></tr>';$('tagcount').textContent='0 taggar';$('canvas').hidden=true;$('placeholder').hidden=false;$('placeholder').textContent='Lägg till DICOM-filer för att bygga en bildserie.';$('summary').innerHTML='';$('slicelabel').textContent='0 / 0';$('status').textContent='Studien är rensad.'};
+const dz=$('dropzone');['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drop')}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drop')}));dz.addEventListener('drop',e=>loadFiles(e.dataTransfer.files));
+})();
+</script></body></html>
